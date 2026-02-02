@@ -1,3 +1,5 @@
+import { Input } from './input.js';
+
 /**
  * A* pathfinding algorithm visualizer
  *
@@ -8,285 +10,454 @@
  */
 
 const config = {
-  width: 10,
-  height: 10,
-  size: 32,
-  gap: 2,
-  gutter: 3,
-  fps: 30,
-  solveStepsPerSecond: 2,
+    width: 10,
+    height: 10,
+    size: 32,
+    gap: 2,
+    gutter: 3,
+    fps: 30,
+    solveStepsPerSecond: 16,
 };
 
-const COLOUR_BG = "#7D7D7D";
-const COLOUR_BG_HL = "#A6A6A6";
-const COLOUR_BORDER = "#333333";
-const COLOUR_WALL = "#000000";
-const COLOUR_WALL_HL = "#222222";
-const COLOUR_START = "#02FF00";
-const COLOUR_START_HL = "#00CC00";
-const COLOUR_END = "#FF0000";
-const COLOUR_END_HL = "#CC0000";
-const COLOUR_PATH = "#E6E664";
-const COLOUR_PATH_HL = "#CCCC44";
-const COLOUR_VISITED = "#7381A8";
-const COLOUR_VISITED_HL = "#5A6B8C";
+const impact1 = new Audio("impact1.mp3");
 
-const CELL_EMPTY = 0;
-const CELL_START = 1;
-const CELL_END = 2;
-const CELL_WALL = 3;
-const CELL_PATH = 4;
-const CELL_VISITED = 5;
+const colours = {
+    bg: "#7D7D7D",
+    bgHl: "#A6A6A6",
+    border: "#333333",
+    wall: "#000000",
+    wallHl: "#222222",
+    start: "#02FF00",
+    startHl: "#00CC00",
+    end: "#FF0000",
+    endHl: "#CC0000",
+    path: "#E6E664",
+    pathHl: "#CCCC44",
+    visited: "#7381A8",
+    visitedHl: "#5A6B8C",
+}
 
-const STATE_PLACING_START = 0;
-const STATE_PLACING_END = 1;
-const STATE_PLACING_WALLS = 2;
-const STATE_SOLVING = 3;
-const STATE_SOLVED = 4;
+const cellTypes = {
+    empty: 'EMPTY',
+    start: 'START',
+    end: 'END',
+    wall: 'WALL',
+    path: 'PATH',
+    visited: 'VISITED',
+}
+
+const states = {
+    placingStart: 'PLACING_START',
+    placingEnd: 'PLACING_END',
+    placingWalls: 'PLACING_WALLS',
+    solving: 'SOLVING',
+    solved: 'SOLVED',
+    startUnset: 'START_UNSET',
+    endUnset: 'END_UNSET',
+}
 
 const cellColourMap = {
-  [CELL_EMPTY]: COLOUR_BG,
-  [CELL_START]: COLOUR_START,
-  [CELL_END]: COLOUR_END,
-  [CELL_WALL]: COLOUR_WALL,
-  [CELL_PATH]: COLOUR_PATH,
-  [CELL_VISITED]: COLOUR_VISITED,
+    [cellTypes.empty]: colours.bg,
+    [cellTypes.start]: colours.start,
+    [cellTypes.end]: colours.end,
+    [cellTypes.wall]: colours.wall,
+    [cellTypes.path]: colours.path,
+    [cellTypes.visited]: colours.visited,
 };
 const cellColourMapHl = {
-  [CELL_EMPTY]: COLOUR_BG_HL,
-  [CELL_START]: COLOUR_START_HL,
-  [CELL_END]: COLOUR_END_HL,
-  [CELL_WALL]: COLOUR_WALL_HL,
-  [CELL_PATH]: COLOUR_PATH_HL,
-  [CELL_VISITED]: COLOUR_VISITED_HL,
+    [cellTypes.empty]: colours.bgHl,
+    [cellTypes.start]: colours.startHl,
+    [cellTypes.end]: colours.endHl,
+    [cellTypes.wall]: colours.wallHl,
+    [cellTypes.path]: colours.pathHl,
+    [cellTypes.visited]: colours.visitedHl,
 };
 
 const width =
-  config.width * config.size +
-  config.gutter * 2 +
-  config.gap * (config.width - 1);
+    config.width * config.size +
+    config.gutter * 2 +
+    config.gap * (config.width - 1);
 const height =
-  config.height * config.size +
-  config.gutter * 2 +
-  config.gap * (config.height - 1);
+    config.height * config.size +
+    config.gutter * 2 +
+    config.gap * (config.height - 1);
 
 const state = {
-  // raw mouse X coord
-  mouseX: 0,
-  // raw mouse Y coord
-  mouseY: 0,
-  // mouse X relative to canvas
-  mX: 0,
-  // mouse Y relative to canvas
-  mY: 0,
-  mouseDown: false,
-  state: STATE_PLACING_START,
-  cells: new Map(),
-  // Canvas context
-  c: null,
-  // Canvas rect
-  rect: null,
-  solveStepAcc: 0,
+    mode: states.placingStart,
+    cells: new Map(),
+    // Canvas context
+    c: null,
+    // Canvas rect
+    rect: null,
+    solveStepAcc: 0,
+    input: new Input(),
+    currentDrag: new Set(),
+    dragging: false,
+    dragMode: null,
+    start: { x: 0, y: 0 },
+    end: { x: 0, y: 0 },
 };
 
 function setCellState(x, y, _state) {
-  const key = `${x}-${y}`;
-  state.cells.set(key, _state);
+    const k = keyOf(x, y);
+    const existing = state.cells.get(k) || {};
+    state.cells.set(k, { ...existing, ..._state });
 }
 function getCellState(x, y) {
-  const key = `${x}-${y}`;
-  return state.cells.get(key) || {};
+    const key = keyOf(x, y);
+    return state.cells.get(key) || {};
 }
 
-document.addEventListener("keyup", (e) => {
-  if (e.code === "Space") {
-    // Start/pause solving
-    state.isSolving = !state.isSolving;
-  } else if (e.code === "Escape") {
-    // Reset
-    state.state = STATE_PLACING_START;
-    state.cells.clear();
-  }
-});
-document.addEventListener("mousemove", (e) => {
-  state.mouseX = e.clientX;
-  state.mouseY = e.clientY;
-  state.mX = state.mouseX - state.rect.left;
-  state.mY = state.mouseY - state.rect.top;
-});
-document.addEventListener("mousedown", () => {
-  state.mouseDown = true;
-
-  if (state.state === STATE_SOLVING) {
-    return;
-  }
-
-  handleClickCell();
-});
-document.addEventListener("mouseup", () => {
-  state.mouseDown = false;
-});
-
-const animations = {};
-
 async function main() {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.id = "mainCanvas";
 
-  content.appendChild(canvas);
+    state.input.attachMouse(canvas);
 
-  state.c = canvas.getContext("2d");
-  state.rect = canvas.getBoundingClientRect();
+    content.appendChild(canvas);
 
-  const step = 1000 / config.fps;
-  let last = 0;
-  let acc = 0;
-  let prevState = {};
-  function loop(t) {
-    const dt = t - last;
-    last = t;
+    state.c = canvas.getContext("2d");
+    state.rect = canvas.getBoundingClientRect();
 
-    // avoid spiral of death
-    if (dt > 250) {
-      dt = 250;
+    const STEP = 1 / config.fps; // seconds per update
+    let last = 0;
+    let acc = 0;
+    function loop(t) {
+        const timeMs = t/1000;
+        let dt = timeMs - last;
+        last = timeMs;
+
+        // avoid spiral of death
+        if (dt > 0.25) {
+            dt = 0.25;
+        }
+
+        acc += dt;
+        while (acc >= STEP) {
+            update(dt);
+            acc -= STEP;
+        }
+        render();
+
+        requestAnimationFrame(loop);
     }
-
-    acc += dt;
-
-    while (acc >= step) {
-      update(dt);
-      acc -= step;
-    }
-    render();
 
     requestAnimationFrame(loop);
-  }
-
-  requestAnimationFrame(loop);
 }
 main();
 
 function update(dt) {
-  switch (state.state) {
-    case STATE_PLACING_START:
-      break;
-    case STATE_PLACING_END:
-      break;
-    case STATE_PLACING_WALLS:
-      break;
-    case STATE_SOLVING:
-      break;
-    case STATE_SOLVED:
-      break;
-  }
-  if (state.isSolving && !state.prevIsSolving) {
-    // Started solving
-    console.log("Started solving");
-  }
+    const i = state.input.readFrame();
+
+    state.mX = i.mouse.x;
+    state.mY = i.mouse.y;
+
+    if (i.keys.released("Space")) {
+        if (state.mode === states.solving) {
+            // Pause
+            state.mode = states.placingWalls;
+        } else if (state.mode === states.placingWalls) {
+            startSolving();
+        }
+    }
+    if (i.keys.released("Escape")) {
+        state.mode = states.placingStart;
+        state.cells.clear();
+    }
+
+    switch (state.mode) {
+        case states.placingStart:
+            if (i.mouse.released) {
+                handleClickCell();
+            }
+            break;
+        case states.placingEnd:
+            if (i.mouse.released) {
+                handleClickCell();
+            }
+            break;
+        case states.placingWalls:
+            if (i.mouse.down) {
+                if (!state.dragging) {
+                    state.dragging = true;
+                    state.currentDrag.clear();
+                }
+                handleDrag();
+            }
+            if (i.mouse.released) {
+                state.dragging = false;
+                state.dragMode = null;
+                state.currentDrag.clear();
+            }
+            break;
+        case states.solving:
+            state.solveStepAcc += config.solveStepsPerSecond * dt;
+
+            while (state.solveStepAcc >= 1) {
+                const res = state.solver.step();
+                state.solveStepAcc -= 1;
+
+                if (res.status !== "RUNNING") {
+                    state.mode = states.solved;
+                    break;
+                }
+            }
+            break;
+        case states.solved:
+            break;
+    }
 }
 
-function solve() {}
+function startSolving() {
+    state.solver = makeAStarSolver({
+        cells: state.cells,
+        width: config.width,
+        height: config.height,
+        start: state.start,
+        end: state.end,
+    });
+    state.mode = states.solving;
+    state.solveStepAcc = 0;
+}
 
 function render() {
-  drawBg();
-  drawGrid();
-  drawCoords();
+    drawBg();
+    drawGrid();
+    drawOverlay();
 }
 
 function coordToCell(x, y) {
-  const cellX = Math.floor((x - config.gutter) / (config.size + config.gap));
-  const cellY = Math.floor((y - config.gutter) / (config.size + config.gap));
-  return { cellX, cellY };
+    const cellX = Math.floor((x - config.gutter) / (config.size + config.gap));
+    const cellY = Math.floor((y - config.gutter) / (config.size + config.gap));
+    return { cellX, cellY };
 }
 
 function drawBg() {
-  state.c.fillStyle = COLOUR_BORDER;
-  state.c.fillRect(0, 0, width, height);
+    state.c.fillStyle = colours.border;
+    state.c.fillRect(0, 0, width, height);
 }
 
-function drawCoords() {
-  state.c.fillStyle = "#fff";
-  state.c.fillText(`x: ${state.mX}, y: ${state.mY}`, width - 80, config.size);
+function drawOverlay() {
+    state.c.fillStyle = "#fff";
+    state.c.fillText(
+        `x: ${state.mX}, y: ${state.mY}, state: ${state.mode}`,
+        10,
+        config.size,
+    );
 }
 
 function drawGrid() {
-  for (let i = 0; i < config.width; i++) {
-    for (let j = 0; j < config.height; j++) {
-      state.c.fillStyle = getGridBg(i, j);
-      state.c.fillRect(
-        i * config.size + i * config.gap + config.gutter,
-        j * config.size + j * config.gap + config.gutter,
-        config.size,
-        config.size,
-      );
+    for (let i = 0; i < config.width; i++) {
+        for (let j = 0; j < config.height; j++) {
+            state.c.fillStyle = getCellBg(i, j);
+            state.c.fillRect(
+                i * config.size + i * config.gap + config.gutter,
+                j * config.size + j * config.gap + config.gutter,
+                config.size,
+                config.size,
+            );
+        }
     }
-  }
 }
 
-function getGridBg(x, y) {
-  const cellState = getCellState(x, y);
-  const cellType = cellState.type || CELL_EMPTY;
-  if (isInGrid(x, y, state.mX, state.mY) && !state.isSolving) {
-    return cellColourMapHl[cellType];
-  }
-  return cellColourMap[cellType];
-  //   return g.mouseDown ? "lime" : "red";
-  // } else {
-  //   if (`${x}-${y}` in animations && animations[`${x}-${y}`] > g.t) {
-  //     return "#660000";
-  //   } else {
-  //     return "#000";
-  //   }
-  // }
+function getCellBg(x, y) {
+    const cellState = getCellState(x, y);
+    const cellType = cellState.type || cellTypes.empty;
+    if (isInGrid(x, y, state.mX, state.mY) && !state.mode === states.solving) {
+        return cellColourMapHl[cellType];
+    }
+    const colour = cellColourMap[cellType];
+
+    return colour;
 }
 
 function isInGrid(x, y, mX, mY) {
-  const minX = x * config.size + (x * config.gap - 1) + config.gutter;
-  const maxX = minX + config.size;
-  const minY = y * config.size + (y * config.gap - 1) + config.gutter;
-  const maxY = minY + config.size;
-  return mX >= minX && mX <= maxX && mY >= minY && mY <= maxY;
+    const minX = x * config.size + (x * config.gap - 1) + config.gutter;
+    const maxX = minX + config.size;
+    const minY = y * config.size + (y * config.gap - 1) + config.gutter;
+    const maxY = minY + config.size;
+    return mX >= minX && mX <= maxX && mY >= minY && mY <= maxY;
+}
+
+function handleDrag() {
+    const { cellX, cellY } = coordToCell(state.mX, state.mY);
+    const cellState = getCellState(cellX, cellY);
+    const currentType = cellState.type || cellTypes.empty;
+    if (
+        cellX < 0 ||
+        cellX > config.width ||
+        cellY < 0 ||
+        cellY > config.height
+    ) {
+        return;
+    }
+
+    const key = `${cellX}-${cellY}`;
+    if (state.currentDrag.has(key)) {
+        return;
+    }
+    state.currentDrag.add(key);
+    switch (currentType) {
+        case cellTypes.empty:
+        case cellTypes.visited:
+        case cellTypes.path:
+            if (!state.dragMode) {
+                state.dragMode = cellTypes.wall;
+            }
+            if (state.mode === states.placingWalls && state.dragMode === cellTypes.wall) {
+                setCellState(cellX, cellY, { type: cellTypes.wall });
+            }
+            break;
+        case cellTypes.wall:
+            if (!state.dragMode) {
+                state.dragMode = cellTypes.empty;
+            }
+            if (state.mode === states.placingWalls && state.dragMode === cellTypes.empty) {
+                setCellState(cellX, cellY, { type: cellTypes.empty });
+            }
+            break;
+    }
 }
 
 function handleClickCell() {
-  const { cellX, cellY } = coordToCell(state.mX, state.mY);
-  const cellState = getCellState(cellX, cellY);
-  const currentType = cellState.type || CELL_EMPTY;
-  if (
-    cellX >= 0 &&
-    cellX < config.width &&
-    cellY >= 0 &&
-    cellY < config.height
-  ) {
+    const { cellX, cellY } = coordToCell(state.mX, state.mY);
+    const cellState = getCellState(cellX, cellY);
+    const currentType = cellState.type || cellTypes.empty;
+    if (
+        cellX < 0 ||
+        cellX > config.width ||
+        cellY < 0 ||
+        cellY > config.height
+    ) {
+        return;
+    }
     let newType;
     switch (currentType) {
-      case CELL_EMPTY:
-        if (!state.startSet) {
-          newType = CELL_START;
-          state.startSet = true;
-        } else if (!state.endSet) {
-          newType = CELL_END;
-          state.endSet = true;
-        } else {
-          newType = CELL_WALL;
-        }
-        break;
-      case CELL_WALL:
-        newType = CELL_EMPTY;
-        break;
-      case CELL_START:
-        newType = CELL_EMPTY;
-        state.startSet = false;
-        break;
-      case CELL_END:
-        newType = CELL_EMPTY;
-        state.endSet = false;
-        break;
-      default:
-        newType = currentType;
-        break;
+        case cellTypes.visited:
+        case cellTypes.path:
+        case cellTypes.empty:
+            switch (state.mode) {
+                case states.placingStart:
+                    // impact1.cloneNode(true).play();
+                    newType = cellTypes.start;
+                    state.mode = states.placingEnd;
+                    state.start = { x: cellX, y: cellY };
+                    break;
+                case states.placingEnd:
+                    // impact1.cloneNode(true).play();
+                    newType = cellTypes.end;
+                    state.mode = states.placingWalls;
+                    state.end = { x: cellX, y: cellY };
+                    break;
+                case states.placingWalls:
+                    // impact1.cloneNode(true).play();
+                    newType = cellTypes.wall;
+                    break;
+                case states.startUnset:
+                    newType = cellTypes.start;
+                    state.mode = states.placingWalls;
+                    state.start = { x: cellX, y: cellY };
+                    break;
+                case states.endUnset:
+                    newType = cellTypes.end;
+                    state.mode = states.placingWalls;
+                    state.end = { x: cellX, y: cellY };
+                    break;
+            }
+            break;
+        case cellTypes.wall:
+            if (state.mode === states.startUnset) {
+                newType = cellTypes.start;
+                state.mode = states.placingWalls;
+                state.start = { x: cellX, y: cellY };
+            } else if (state.mode === states.endUnset) {
+                newType = cellTypes.end;
+                state.mode = states.placingWalls;
+                state.end = { x: cellX, y: cellY };
+            } else {
+                newType = cellTypes.empty;
+            }
+            break;
+        case cellTypes.start:
+            if (state.mode === states.placingEnd) {
+                state.mode = states.placingStart;
+                newType = cellTypes.empty;
+            } else if (state.mode === states.endUnset) {
+                state.mode = states.startUnset;
+                newType = cellTypes.end;
+                state.end = { x: cellX, y: cellY };
+            } else {
+                state.mode = states.startUnset;
+                newType = cellTypes.empty;
+            }
+            break;
+        case cellTypes.end:
+            if (state.mode === states.startUnset) {
+                state.mode = states.endUnset;
+                newType = cellTypes.start;
+                state.start = { x: cellX, y: cellY };
+            } else {
+                state.mode = states.endUnset;
+                newType = cellTypes.empty;
+            }
+            break;
+        default:
+            newType = currentType;
+            break;
     }
     setCellState(cellX, cellY, { type: newType });
-  }
+}
+
+function keyOf(x, y) {
+    return `${x}-${y}`;
+}
+function isWalkableCellType(type) {
+    return type !== cellTypes.wall;
+}
+
+
+function makeAStarSolver({ cells, width, height, start, end }) {
+    console.log({ width, height});
+    const inBounds = (x, y) => x >= 0 && y >= 0 && x < width && y < height;
+
+    const startKey = keyOf(start.x, start.y);
+    const endKey = keyOf(end.x, end.y);
+
+    let currentKey = startKey;
+
+    function setCellType(x, y, type) {
+        setCellState(x, y, { type });
+    }
+
+    function parseKey(k) {
+        const [xStr, yStr] = k.split('-');
+        return { x: Number(xStr), y: Number(yStr) };
+    }
+
+    // neighboursOf returns walkable neighbours. East, South, West, North
+    function neighboursOf(x, y) {
+        return [
+            { name: 'east', x: x + 1, y }, // East
+            { name: 'south', x, y: y + 1 }, // South
+            { name: 'west', x: x - 1, y }, // West
+            { name: 'north', x, y: y - 1 }, // North
+        ].filter(p => inBounds(p.x, p.y));
+    }
+
+    return {
+        step() {
+            console.log("A* step", currentKey);
+            const { x: cx, y: cy } = parseKey(currentKey);
+            const neighbours = neighboursOf(cx, cy);
+            const east = neighbours[0];
+
+            setCellType(east.x, east.y, cellTypes.visited);
+
+            currentKey = keyOf(east.x, east.y);
+
+            return { status: currentKey === endKey ? "SOLVED" : "RUNNING" }
+        }
+    };
 }

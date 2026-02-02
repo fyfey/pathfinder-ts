@@ -16,7 +16,7 @@ const config = {
     gap: 2,
     gutter: 3,
     fps: 30,
-    solveStepsPerSecond: 16,
+    solveStepsPerStep: 16,
 };
 
 const impact1 = new Audio("impact1.mp3");
@@ -193,7 +193,7 @@ function update(dt) {
             }
             break;
         case states.solving:
-            state.solveStepAcc += config.solveStepsPerSecond * dt;
+            state.solveStepAcc += config.solveStepsPerStep * dt;
 
             while (state.solveStepAcc >= 1) {
                 const res = state.solver.step();

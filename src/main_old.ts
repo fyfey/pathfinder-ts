@@ -425,8 +425,6 @@ function makeAStarSolver({ width, height, start, end }) {
   const gScore = new Map();
   gScore.set(startKey, 0);
 
-  let currentKey = startKey;
-
   function setCellType(x, y, type) {
     setCellState(x, y, { type });
   }
@@ -455,6 +453,7 @@ function makeAStarSolver({ width, height, start, end }) {
 
   return {
     step() {
+        const currentKey = openSet.values().next().value;
       console.log("A* step", currentKey);
 
       const { x: cx, y: cy } = parseKey(currentKey);

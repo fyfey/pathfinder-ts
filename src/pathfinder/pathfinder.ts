@@ -4,11 +4,14 @@ import { CellClick, GridGame } from "../grid-game.js";
 import { Grid } from "../grid/grid.js";
 import { CellType, PathfinderCell } from "./pathfinder-cell.js";
 import { PathfinderCellFactory } from "./pathfinder-cell.factory.js"
+import { Filler } from "./filler.js";
+import { AStarSolver } from "./astarsolver.js";
 
 export enum RunMode {
     Editing = "EDITING",
     Solving = "SOLVING",
     Solved = "SOLVED",
+    Unsolvable = "UNSOLVABLE",
 }
 
 export enum EditTool {
@@ -29,10 +32,14 @@ export class Pathfinder implements GridGame<PathfinderCell> {
     startCell: PathfinderCell | null = null;
     endCell: PathfinderCell | null = null;
     grid: Grid<PathfinderCell>;
+
     dragging = false;
     currentDrag = new Set<PathfinderCell>();
     dragMode: CellType.Empty | CellType.Wall | null = null;
+
     hoveredCell: PathfinderCell | null = null;
+    filler: Filler | null = null;
+    solver: AStarSolver | null = null;
 
     constructor(private game: GameEngine, opts: PathfinderOpts) {
         const factory = new PathfinderCellFactory(this);
@@ -50,61 +57,19 @@ export class Pathfinder implements GridGame<PathfinderCell> {
         return !this.endCell;
     }
 
+    get target() {
+        return this.endCell;
+    }
+
     update(dt: number) {
         const events = this.game.input.readFrame();
 
-        // Handle dragging when editing walls
-        if (this.runMode === RunMode.Editing && this.tool === EditTool.Walls) {
-            if (events.mouse.down) {
-                if (!this.dragging) {
-                    this.dragging = true;
-                    this.currentDrag.clear();
-                }
-                this.handleDrag(events);
-            }
-            if (events.mouse.released) {
-                this.dragging = false;
-                this.dragMode = null;
-                this.currentDrag.clear();
-            }
-        }
-
-        // Handle clicks
-        if (events.mouse.released && this.tool !== EditTool.Walls) {
-            const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
-            if (cell !== null) {
-                this.handleCellClick({
-                    cell,
-                    button: events.mouse.button,
-                    alt: events.mouse.alt,
-                    ctrl: events.mouse.ctrl,
-                    meta: events.mouse.meta,
-                    shift: events.mouse.shift,
-                });
-            }
-        }
-
-        // Handle hover
-        if (this.runMode === RunMode.Editing) {
-            const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
-            if (cell !== null && events.mouse.inCanvas) {
-                this.handleCellMouseOver(cell);
-            } else {
-                this.handleCellMouseOut();
-            }
-        }
-
-        if (events.mouse.leftCanvas) {
-            this.handleCellMouseOut();
-        }
-
-        if (this.runMode === RunMode.Solving && events.keys.released('Space')) {
-            this.runMode = RunMode.Editing;
-            console.log("interrupt solving");
-        } else if (this.runMode === RunMode.Editing && events.keys.released('Space') && this.startCell && this.endCell) {
-            this.runMode = RunMode.Solving;
-            console.log("start solving")
-        }
+        this.handleDrag(events);
+        this.handleClick(events);
+        this.handleHover(events);
+        this.handleSolve(events, dt);
+        this.handleFill(events, dt);
+        this.handleReset(events, dt);
 
         dt;
     }
@@ -114,15 +79,29 @@ export class Pathfinder implements GridGame<PathfinderCell> {
     }
 
     handleDrag(events: InputEvents) {
-
-
-
-
-
-        const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
-        if (cell === null || this.currentDrag.has(cell)) {
+        if (this.runMode !== RunMode.Editing || this.tool !== EditTool.Walls || events.mouse.meta) {
             return;
         }
+        if (events.mouse.released) {
+            this.dragging = false;
+            this.dragMode = null;
+            this.currentDrag.clear();
+            return;
+        }
+        if (!events.mouse.down) {
+            return;
+        }
+
+        const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
+        if (cell === null || cell.isStart() || cell.isEnd() || this.currentDrag.has(cell)) {
+            return;
+        }
+
+        if (!this.dragging) {
+            this.dragging = true;
+            this.currentDrag.clear();
+        }
+
         this.currentDrag.add(cell);
         if (cell.isEmpty()) {
             if (this.dragMode === null) {
@@ -139,6 +118,92 @@ export class Pathfinder implements GridGame<PathfinderCell> {
                 cell.setEmpty();
             }
         }
+    }
+
+    handleClick(events: InputEvents) {
+        if (events.mouse.released && this.tool !== EditTool.Walls) {
+            const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
+            if (cell === null) {
+                return;
+            }
+            this.handleCellClick({
+                cell,
+                button: events.mouse.button,
+                alt: events.mouse.alt,
+                ctrl: events.mouse.ctrl,
+                meta: events.mouse.meta,
+                shift: events.mouse.shift,
+            });
+        }
+    }
+
+    handleHover(events: InputEvents) {
+        if (this.runMode !== RunMode.Editing) {
+            return;
+        }
+        const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
+        if (cell !== null && events.mouse.inCanvas) {
+            this.handleCellMouseOver(cell);
+        } else {
+            this.handleCellMouseOut();
+        }
+        if (events.mouse.leftCanvas || this.runMode !== RunMode.Editing) {
+            this.handleCellMouseOut();
+        }
+    }
+
+    handleFill(events: InputEvents, dt: number) {
+        if (this.filler && this.filler.status === "running") {
+            this.filler.update(dt);
+        } else if (this.filler && this.filler.status === "done") {
+            this.filler = null;
+        } else if (!this.filler && this.runMode === RunMode.Editing && events.mouse.released && events.mouse.meta) {
+            const cell = this.grid.cellAtPixel(events.mouse.x, events.mouse.y);
+            if (!cell || !(cell.isWall() || cell.isEmpty())) {
+                return;
+            }
+            this.filler = new Filler(cell, this.grid);
+        }
+    }
+
+    handleSolve(events: InputEvents, dt: number) {
+        if (this.runMode !== RunMode.Editing && events.keys.released('Space')) {
+            this.runMode = RunMode.Editing;
+            // reset all visited & paths back to empty;
+            for (const cell of this.grid) {
+                if (cell.isVisited() || cell.isPath()) {
+                    cell.setEmpty();
+                }
+            }
+        } else if (this.solver && this.runMode !== RunMode.Editing) {
+            const status = this.solver.update(dt);
+            if (status === "solved") {
+                this.solver = null;
+                this.runMode = RunMode.Solved;
+            }
+            if (status === "unsolvable") {
+                this.solver = null;
+                this.runMode = RunMode.Unsolvable;
+                alert("Not solvable!");
+            }
+        } else if (this.runMode === RunMode.Editing && events.keys.released('Space') && this.startCell && this.endCell) {
+            this.runMode = RunMode.Solving;
+            this.solver = new AStarSolver(this.startCell, this.endCell, this.grid);
+            console.log("start solving")
+        }
+    }
+
+    handleReset(events: InputEvents, dt: number) {
+        if (events.keys.pressed('Escape')) {
+            for (const cell of this.grid) {
+                cell.setEmpty();
+            }
+            this.startCell = null;
+            this.endCell = null;
+            this.runMode = RunMode.Editing;
+            this.tool = EditTool.PlaceStart;
+        }
+        dt;
     }
 
     handleCellClick(ev: CellClick<PathfinderCell>) {

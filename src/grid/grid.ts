@@ -19,6 +19,16 @@ export class Grid<T extends Cell> {
         }
     }
 
+    neighboursOf(cell: T): (T | undefined)[] {
+        const [x, y] = [cell.x, cell.y];
+        return [
+            this.getCell(x, y - 1), // north
+            this.getCell(x + 1, y), // east
+            this.getCell(x, y + 1), // south
+            this.getCell(x - 1, y), // west
+        ]
+    }
+
     // coordToIndex({ x, y }: Coords) {
     //     return (y - 1) * this.width + x - 1;
     // }
@@ -47,12 +57,21 @@ export class Grid<T extends Cell> {
         const inCellY = (y0 % step) < config.size;
         if (!inCellX || !inCellY) return null;
 
-        return this.getCell(gx, gy);
+        return this.getCell(gx, gy)!;
     }
 
-    getCell(x: number, y: number): T {
-        return this.cells[y * this.width + x]!;
+    getCell(x: number, y: number): T | undefined {
+        if (x < 0 || x > this.width - 1 || y < 0 || y > this.height - 1) {
+            return;
+        }
+        return this.cells[y * this.width + x];
     }
+
+    *[Symbol.iterator]() {
+        for (const cell of this.cells) {
+            yield cell;
+        }
+    };
 
     draw() {
         const width =

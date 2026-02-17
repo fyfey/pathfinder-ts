@@ -14,6 +14,14 @@ export abstract class Cell {
         this.grid;
     }
 
+    get x() {
+        return this.coords.x;
+    }
+
+    get y() {
+        return this.coords.y;
+    }
+
     abstract draw(): void;
 
     getCoords() {

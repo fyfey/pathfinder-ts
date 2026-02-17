@@ -9,7 +9,5 @@ export default {
     end: "#FF0000",
     endHl: "#CC0000",
     path: "#E6E664",
-    pathHl: "#CCCC44",
     visited: "#7381A8",
-    visitedHl: "#5A6B8C",
 } as const;

@@ -27,6 +27,7 @@ colourMap
 export class PathfinderCell extends Cell {
     private type: CellType = CellType.Empty;
     private mouseover = false;
+    private _g = 0;
 
     constructor(
         override coords: Coords,
@@ -38,6 +39,28 @@ export class PathfinderCell extends Cell {
         super(coords, size, grid, engine);
     }
 
+    get g() {
+        return this._g;
+    }
+
+    setG(g: number) {
+        this._g = g;
+    }
+
+    get h() {
+        if (!this.pathfinder.target) {
+            return Infinity;
+        }
+        const xDiff = this.coords.x - this.pathfinder.target.x
+        const yDiff = this.coords.y - this.pathfinder.target.y
+        return Math.abs(xDiff) + Math.abs(yDiff);
+    }
+
+    get f() {
+        return this.g + this.h;
+    }
+
+
     handleClick(button: 0 | 2, mods: { shift: boolean; alt: boolean; ctrl: boolean, meta: boolean }) {
         this.pathfinder.handleCellClick({
             cell: this,
@@ -46,20 +69,32 @@ export class PathfinderCell extends Cell {
         });
     }
 
+    isType(type: CellType) {
+        return this.type === type;
+    }
+
     isWall() {
-        return this.type === CellType.Wall;
+        return this.isType(CellType.Wall);
     }
 
     isEmpty() {
-        return this.type === CellType.Empty;
+        return this.isType(CellType.Empty);
     }
 
     isStart() {
-        return this.type === CellType.Start;
+        return this.isType(CellType.Start);
     }
 
     isEnd() {
-        return this.type === CellType.End;
+        return this.isType(CellType.End);
+    }
+
+    isPath() {
+        return this.type === CellType.Path;
+    }
+
+    isVisited() {
+        return this.type === CellType.Visited;
     }
 
     setEmpty() {
@@ -76,6 +111,14 @@ export class PathfinderCell extends Cell {
 
     setWall() {
         this.type = CellType.Wall;
+    }
+
+    setVisited() {
+        this.type = CellType.Visited;
+    }
+
+    setPath() {
+        this.type = CellType.Path;
     }
 
     mouseOver() {
@@ -101,11 +144,21 @@ export class PathfinderCell extends Cell {
             case CellType.Wall:
                 bgColor = this.mouseover ? colours.wallHl : colours.wall;
                 break;
+            case CellType.Path:
+                bgColor = colours.path;
+                break;
+            case CellType.Visited:
+                bgColor = colours.visited;
+                break;
 
         }
 
         const { x, y } = this.getCoords();
 
         this.engine.draw.rect(x, y, this.size, this.size, bgColor);
+    }
+
+    getType() {
+        return this.type;
     }
 }

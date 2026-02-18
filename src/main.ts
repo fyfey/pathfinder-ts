@@ -16,7 +16,7 @@ async function main() {
         width,
         height,
         parentEl: document.getElementById("content")!,
-        fps: 60,
+        fps: config.fps,
     });
     new Pathfinder(engine, {
         width: config.width,

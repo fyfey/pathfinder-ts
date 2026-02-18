@@ -67,11 +67,10 @@ export class Pathfinder implements GridGame<PathfinderCell> {
         this.handleDrag(events);
         this.handleClick(events);
         this.handleHover(events);
-        this.handleSolve(events, dt);
         this.handleFill(events, dt);
         this.handleReset(events, dt);
 
-        dt;
+        this.handleSolve(events, dt);
     }
 
     draw() {
@@ -171,11 +170,13 @@ export class Pathfinder implements GridGame<PathfinderCell> {
             this.runMode = RunMode.Editing;
             // reset all visited & paths back to empty;
             for (const cell of this.grid) {
-                if (cell.isVisited() || cell.isPath()) {
+                if (!cell.isStart() && !cell.isEnd() && !cell.isWall()) {
                     cell.setEmpty();
+                    cell.reset();
                 }
             }
         } else if (this.solver && this.runMode !== RunMode.Editing) {
+            this.handleCellMouseOut();
             const status = this.solver.update(dt);
             if (status === "solved") {
                 this.solver = null;
@@ -197,6 +198,7 @@ export class Pathfinder implements GridGame<PathfinderCell> {
         if (events.keys.pressed('Escape')) {
             for (const cell of this.grid) {
                 cell.setEmpty();
+                cell.reset();
             }
             this.startCell = null;
             this.endCell = null;

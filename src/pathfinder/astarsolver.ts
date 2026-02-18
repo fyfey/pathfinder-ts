@@ -7,8 +7,14 @@ export class AStarSolver {
     private openList: Heap<PathfinderCell>;
     private _status: "solving" | "drawingPath" | "solved" | "unsolvable" = "solving";
     private cameFrom = new Map<PathfinderCell, PathfinderCell>();
+    private current: PathfinderCell | undefined = undefined;
     private currentPathIdx = 0;
     private path: PathfinderCell[] = [];
+
+    private pathInterval = 0.01;
+    private stepInterval = 0.1;
+    private stepAccumulator = 0;
+    private maxFrameDt = 0.1; // 100ms
 
     constructor(private start: PathfinderCell, private end: PathfinderCell, private grid: Grid<PathfinderCell>) {
         this.openList = new Heap<PathfinderCell>([this.start], {
@@ -25,22 +31,87 @@ export class AStarSolver {
     }
 
     update(dt: number) {
-        dt;
-        this.end;
-        this.cameFrom;
+        dt = Math.min(dt, this.maxFrameDt);
 
-        if (this.openList.size === 0 && this.status === "solving") {
+        if (this.openList.size === 0 && this.status === "solving" || this._status === "solved") {
             this._status = "unsolvable"
             return this._status;
         }
 
+        this.stepAccumulator += dt;
+
+        if (this._status === "drawingPath") {
+            if (this.stepAccumulator < this.pathInterval) {
+                return this._status;
+            }
+            this.stepAccumulator -= this.pathInterval;
+
+            return this.drawPath();
+        }
+
+        if (this.stepAccumulator < this.stepInterval) {
+            return this._status;
+        }
+
+        this.stepAccumulator -= this.stepInterval;
+
+        return this.step();
+    }
+
+    private step() {
+        if (this.openList.size === 0 && this.status === "solving") {
+            this._status = "unsolvable"
+            return this._status;
+        }
         if (this._status === "solved") {
             return this._status;
         }
 
         if (this._status === "drawingPath") {
-            console.log(`Path length: ${this.end.g}`);
+            return this.drawPath();
+        }
 
+        if (this.current !== this.start) {
+            this.current?.setVisited();
+        }
+        this.current = this.openList.poll();
+        if (!this.current || this.current.isEnd()) {
+            this._status = "drawingPath";
+            return this._status;
+        }
+        if (this.current !== this.start) {
+            this.current.setCurrent();
+        }
+        this.closedList.add(this.current);
+
+        console.log(`[${this.current.x},${this.current.y}] - h: ${this.current.h}, g: ${this.current.g}, f: ${this.current.f}`);
+
+        const neighbours = this.grid.neighboursOf(this.current);
+
+        neighbours
+            .forEach((n) => {
+                if (!n || this.closedList.has(n) || n.isStart() || n.isWall()) {
+                    return;
+                }
+                if (!this.openList.has(n)) {
+                    n.setG(this.current!.g + 1);
+                    n.calcH();
+                    n.calcF();
+                    this.openList.add(n);
+                    if (!n.isEnd()) {
+                        n.setOpen();
+                    }
+                    this.cameFrom.set(n, this.current!);
+                }
+            });
+
+        return this._status;
+    }
+
+    drawPath() {
+        console.log(`Path length: ${this.end.g}`);
+
+        if (!this.path.length) {
             this.path = new Array(this.end.g);
             this.path[this.path.length - 1] = this.end;
             let currentPathCell = this.end;
@@ -49,49 +120,19 @@ export class AStarSolver {
                 if (parent === this.start || !parent) {
                     break;
                 }
-                this.path[i] = parent;
+                this.path[i - 1] = parent;
                 currentPathCell = parent;
             }
-
-            if (this.path[this.currentPathIdx] === this.end) {
-                this._status = "solved";
-                return this._status;
-            }
-
-            const cell = this.path[this.currentPathIdx]
-            cell?.setPath();
-            this.currentPathIdx++;
-            return;
         }
 
-        const current = this.openList.poll();
-        if (!current || current.isEnd()) {
-            this._status = "drawingPath";
+        if (this.path[this.currentPathIdx] === this.end) {
+            this._status = "solved";
             return this._status;
         }
 
-        console.log(`[${current.x},${current.y}] - h: ${current.h}, g: ${current.g}, f: ${current.f}`);
-
-        const neighbours = this.grid.neighboursOf(current);
-
-        neighbours
-            .forEach((n) => {
-                if (!n || this.closedList.has(n) || n.isStart() || n.isWall()) {
-                    return;
-                }
-                n.setG(current.g + 1);
-                this.closedList.add(n);
-                this.openList.add(n);
-                this.cameFrom.set(n, current);
-                if (!n.isEnd()) {
-                    this.visited(n);
-                }
-            });
-
-        return this._status;
-    }
-
-    visited(cell: PathfinderCell) {
-        cell.setVisited();
+        const cell = this.path[this.currentPathIdx]
+        cell?.setPath();
+        this.currentPathIdx++;
+        return;
     }
 }

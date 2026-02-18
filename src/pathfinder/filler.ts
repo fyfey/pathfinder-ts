@@ -7,6 +7,8 @@ export class Filler {
     private queue = new Queue<PathfinderCell>();
     private mode: CellType.Empty | CellType.Wall;
     private _status: "running" | "done" = "running";
+    private stepsPerStep = 12;
+    private currentStep = 0;
 
     constructor(initial: PathfinderCell, private grid: Grid<PathfinderCell>) {
         this.queue.enqueue(initial);
@@ -21,24 +23,28 @@ export class Filler {
 
     update(dt: number) {
         dt;
-        const current = this.queue.dequeue();
-        if (!current) {
-            this._status = "done";
-            return true;
+        this.currentStep++;
+        while (this.currentStep % this.stepsPerStep !== 0) {
+            const current = this.queue.dequeue();
+            if (!current) {
+                this._status = "done";
+                return true;
+            }
+
+            const neighbours = this.grid.neighboursOf(current);
+
+            neighbours
+                .forEach((n) => {
+                    if (!n || this.seen.has(n) || n.isStart() || n.isEnd() || n.getType() === this.mode) {
+                        return;
+                    }
+                    this.seen.add(n);
+                    this.queue.enqueue(n);
+                    this.fill(n);
+                });
+
+            this.currentStep++;
         }
-
-        const neighbours = this.grid.neighboursOf(current);
-
-        neighbours
-            .forEach((n) => {
-                if (!n || this.seen.has(n) || n.isStart() || n.isEnd() || n.getType() === this.mode) {
-                    return;
-                }
-                this.seen.add(n);
-                this.queue.enqueue(n);
-                this.fill(n);
-            });
-
         return false;
     }
 

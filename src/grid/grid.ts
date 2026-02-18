@@ -26,7 +26,7 @@ export class Grid<T extends Cell> {
             this.getCell(x + 1, y), // east
             this.getCell(x, y + 1), // south
             this.getCell(x - 1, y), // west
-        ]
+        ].filter(Boolean)
     }
 
     // coordToIndex({ x, y }: Coords) {
